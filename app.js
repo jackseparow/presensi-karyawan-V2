@@ -1,11 +1,8 @@
 const SUPABASE_URL = "https://mnazsfktwborbbjvmpwu.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_bzXyXcyOcJ2jGESFSXF0tg_EDb681iy";
 const BUCKET_NAME = "selfie_attendance";
-const LAST_EMP_STORAGE_KEY = "presensi_last_employee_id_v1";
 const GPS_ACCURACY_WARN_METERS = 50;
-const OPEN_SHIFT_MAX_HOURS = 16;
-const OUT_OF_ZONE_MESSAGE =
-  "Anda di luar zona kerja, Anda tidak bisa melakukan presensi. Untuk bisa presensi, Anda harus berada di zona kerja";
+const CROSS_DAY_MAX_HOURS = 18;
 
 const DEFAULT_OFFICE = {
   office_name: "Cakra Sania Sejahtera",
@@ -14,111 +11,49 @@ const DEFAULT_OFFICE = {
   radius_meters: 30,
 };
 
-let supabaseClient = null;
-let employeesMap = new Map();
-let currentGps = null;
-let compressedSelfieBlob = null;
-let compressedSelfiePreviewUrl = null;
-let todayAttendanceRow = null;
-let isOpenShiftFromYesterday = false;
-let cameraStream = null;
-let listenersAttached = false;
-let isSubmitting = false;
-let isRefreshing = false;
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-function resolveElement(ids) {
-  for (const id of ids) {
-    const found = document.getElementById(id);
-    if (found) return found;
-  }
-  return null;
-}
+let employees = [];
+let selectedEmployee = null;
+let currentGps = null;
+let selfieBlob = null;
+let cameraStream = null;
+let activeShiftRow = null;
 
 const el = {
-  employeeSelect: null,
-  employeeInfo: null,
-  todayStatusBox: null,
-  btnCheckGps: null,
-  btnRefresh: null,
-  gpsStatusBox: null,
-  btnOpenCamera: null,
-  btnCapturePhoto: null,
-  btnCloseCamera: null,
-  cameraVideo: null,
-  cameraCanvas: null,
-  selfiePreview: null,
-  selfieMeta: null,
-  btnClockIn: null,
-  btnClockOut: null,
-  globalStatus: null,
+  employeeSelect: document.getElementById("employeeSelect"),
+  cameraVideo: document.getElementById("cameraVideo"),
+  selfiePreview: document.getElementById("selfiePreview"),
+  selfieCanvas: document.getElementById("selfieCanvas"),
+  captureBtn: document.getElementById("captureBtn"),
+  refreshBtn: document.getElementById("refreshBtn"),
+  checkGpsBtn: document.getElementById("checkGpsBtn"),
+  gpsInfo: document.getElementById("gpsInfo"),
+  clockInBtn: document.getElementById("clockInBtn"),
+  clockOutBtn: document.getElementById("clockOutBtn"),
+  resultMessage: document.getElementById("resultMessage"),
+  todaySummary: document.getElementById("todaySummary"),
 };
 
-function bindElements() {
-  el.employeeSelect = resolveElement(["employeeSelect", "employee_select", "karyawanSelect"]);
-  el.employeeInfo = resolveElement(["employeeInfo", "employee_info", "karyawanInfo"]);
-  el.todayStatusBox = resolveElement(["todaySummary", "todayStatusBox", "today_status", "statusHariIni"]);
-  el.btnCheckGps = resolveElement(["checkGpsBtn", "btnCheckGps", "btnGps", "cekGpsBtn"]);
-  el.btnRefresh = resolveElement(["refreshBtn", "btnRefresh", "btnResetGpsFoto"]);
-  el.gpsStatusBox = resolveElement(["gpsInfo", "gpsStatusBox", "gps_status", "gpsStatus", "statusGps"]);
-  el.btnOpenCamera = resolveElement(["btnOpenCamera", "openCameraBtn"]);
-  el.btnCapturePhoto = resolveElement(["btnCapturePhoto", "capturePhotoBtn"]);
-  el.btnCloseCamera = resolveElement(["btnCloseCamera", "closeCameraBtn"]);
-  el.cameraVideo = resolveElement(["cameraVideo", "videoCamera"]);
-  el.cameraCanvas = resolveElement(["cameraCanvas", "canvasCamera"]);
-  el.selfiePreview = resolveElement(["selfiePreview", "selfie_preview", "previewFoto"]);
-  el.selfieMeta = resolveElement(["selfieMeta", "selfie_meta", "fotoMeta"]);
-  el.btnClockIn = resolveElement(["btnClockIn", "clockInBtn", "btnMasuk", "absenMasukBtn"]);
-  el.btnClockOut = resolveElement(["btnClockOut", "clockOutBtn", "btnPulang", "absenPulangBtn"]);
-  el.globalStatus = resolveElement(["resultMessage", "globalStatus", "global_status", "statusBox", "statusMessage"]);
-}
-
-function setBoxStatus(box, message, type = "info") {
-  if (!box) return;
-  box.textContent = message;
-  box.dataset.statusType = type;
-}
-
-function setGlobalStatus(message, type = "info") {
-  bindElements();
-  setBoxStatus(el.globalStatus, message, type);
-}
-
-function setTodayStatus(message, type = "info") {
-  bindElements();
-  setBoxStatus(el.todayStatusBox, message, type);
-}
-
-function setGpsStatus(message, type = "info") {
-  bindElements();
-  if (!el.gpsStatusBox) {
-    setGlobalStatus(message, type);
-    return;
-  }
-  setBoxStatus(el.gpsStatusBox, message, type);
-}
-
-function getOffsetDateString(daysOffset = 0) {
-  const now = new Date();
-  now.setDate(now.getDate() + daysOffset);
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
+function getLocalDateString(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
-function getTodayDateString() {
-  return getOffsetDateString(0);
+function formatTime(iso) {
+  if (!iso) return "-";
+  const dt = new Date(iso);
+  return Number.isNaN(dt.getTime())
+    ? "-"
+    : dt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-function formatTimeIndonesian(isoOrDateString) {
-  if (!isoOrDateString) return "-";
-  const dateObj = new Date(isoOrDateString);
-  if (Number.isNaN(dateObj.getTime())) return String(isoOrDateString);
-  return dateObj.toLocaleTimeString("id-ID", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+function setBoxStatus(target, text, type = "") {
+  if (!target) return;
+  target.textContent = text;
+  target.className = type ? `info-box ${type}` : "info-box";
 }
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
@@ -127,132 +62,113 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
   const dLat = toRad(lat2 - lat1);
   const dLng = toRad(lng2 - lng1);
   const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-function getSelectedEmployee() {
-  bindElements();
-  const empId = el.employeeSelect?.value;
-  if (!empId) return null;
-  return employeesMap.get(String(empId)) || null;
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function getOfficeConfigForEmployee(emp) {
+  const radius = Number(emp?.radius_meters);
   return {
     office_name: emp?.office_name || DEFAULT_OFFICE.office_name,
-    office_lat: emp?.office_lat !== null && emp?.office_lat !== undefined ? Number(emp.office_lat) : DEFAULT_OFFICE.office_lat,
-    office_lng: emp?.office_lng !== null && emp?.office_lng !== undefined ? Number(emp.office_lng) : DEFAULT_OFFICE.office_lng,
-    radius_meters: emp?.radius_meters !== null && emp?.radius_meters !== undefined ? Number(emp.radius_meters) : DEFAULT_OFFICE.radius_meters,
+    office_lat: Number(emp?.office_lat ?? DEFAULT_OFFICE.office_lat),
+    office_lng: Number(emp?.office_lng ?? DEFAULT_OFFICE.office_lng),
+    radius_meters: Number.isFinite(radius) && radius > 0 ? radius : DEFAULT_OFFICE.radius_meters,
   };
 }
 
-function isWithinOfficeRadius(gpsData = currentGps, emp = getSelectedEmployee()) {
-  if (!gpsData) return false;
+function syncCheckGpsButtonLabel(radiusMeters) {
+  if (!el.checkGpsBtn) return;
+  const r = Number.isFinite(Number(radiusMeters)) && Number(radiusMeters) > 0
+    ? Number(radiusMeters)
+    : DEFAULT_OFFICE.radius_meters;
+  el.checkGpsBtn.textContent = `Cek Lokasi GPS (Radius ${r} m)`;
+}
+
+function evaluateGpsAgainstOffice(gpsData, emp) {
   const office = getOfficeConfigForEmployee(emp);
-  return Number(gpsData.distance_meters) <= office.radius_meters && gpsData.radius_status === "valid";
+  syncCheckGpsButtonLabel(office.radius_meters);
+
+  const dist = haversineMeters(gpsData.lat, gpsData.lng, office.office_lat, office.office_lng);
+  const distanceMeters = Number(dist.toFixed(2));
+  const isWithin = dist <= office.radius_meters;
+  const radiusStatus = isWithin ? "valid" : "out_of_radius";
+  const poorAccuracy = Number(gpsData.accuracy) > GPS_ACCURACY_WARN_METERS;
+
+  currentGps = {
+    ...gpsData,
+    distance_meters: distanceMeters,
+    radius_meters: office.radius_meters,
+    is_within_radius: isWithin,
+    radius_status: radiusStatus,
+  };
+
+  const statusText = isWithin ? "Dalam Radius" : "Di Luar Radius";
+  const accNote = poorAccuracy
+    ? ` • Akurasi rendah (> ${GPS_ACCURACY_WARN_METERS}m), coba Refresh GPS/Foto.`
+    : "";
+
+  setBoxStatus(
+    el.gpsInfo,
+    `GPS: ${gpsData.lat.toFixed(6)}, ${gpsData.lng.toFixed(6)} (±${Math.round(gpsData.accuracy)}m) • Jarak: ${distanceMeters}m (batas ${office.radius_meters}m) • ${statusText}${accNote}`,
+    !isWithin || poorAccuracy ? "warning" : "success"
+  );
 }
 
-function getNextAttendanceAction() {
-  const alreadyClockedIn = Boolean(todayAttendanceRow?.clock_in_at);
-  const alreadyClockedOut = Boolean(todayAttendanceRow?.clock_out_at);
-  if (!alreadyClockedIn) return "clock_in";
-  if (!alreadyClockedOut) return "clock_out";
-  return "completed";
+function checkGpsLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      setBoxStatus(el.gpsInfo, "Perangkat tidak mendukung GPS.", "error");
+      resolve(null);
+      return;
+    }
+
+    setBoxStatus(el.gpsInfo, "Mengambil koordinat GPS...");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const gpsData = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy || 0,
+        };
+        evaluateGpsAgainstOffice(gpsData, selectedEmployee);
+        resolve(currentGps);
+      },
+      (err) => {
+        setBoxStatus(el.gpsInfo, `Gagal membaca GPS: ${err.message}`, "error");
+        resolve(null);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  });
 }
 
-function updateActionButtons() {
-  bindElements();
-  const emp = getSelectedEmployee();
-  const hasEmp = Boolean(emp);
-  const hasGps = Boolean(currentGps);
-  const inZone = hasGps && isWithinOfficeRadius(currentGps, emp);
-  const hasSelfie = Boolean(compressedSelfieBlob);
-  const nextAction = getNextAttendanceAction();
-  const locked = isSubmitting || isRefreshing;
-
-  if (el.btnClockIn) {
-    el.btnClockIn.disabled = locked || !(hasEmp && hasGps && inZone && hasSelfie && nextAction === "clock_in");
-    el.btnClockIn.textContent = nextAction === "clock_in" ? "Presensi Kehadiran" : "Sudah Hadir";
-  }
-  if (el.btnClockOut) {
-    el.btnClockOut.disabled = locked || !(hasEmp && hasGps && inZone && hasSelfie && nextAction === "clock_out");
-    el.btnClockOut.textContent = nextAction === "completed" ? "Sudah Pulang" : "Presensi Pulang";
-  }
-  if (el.btnCheckGps) el.btnCheckGps.disabled = locked;
-  if (el.btnRefresh) el.btnRefresh.disabled = locked;
-  if (el.btnOpenCamera) el.btnOpenCamera.disabled = locked;
-}
-
-function closeSelfieCamera() {
-  bindElements();
-  if (cameraStream) {
-    cameraStream.getTracks().forEach((track) => track.stop());
-    cameraStream = null;
-  }
-  if (el.cameraVideo) {
-    el.cameraVideo.pause();
-    el.cameraVideo.srcObject = null;
-    el.cameraVideo.style.display = "none";
-  }
-  if (el.btnCapturePhoto) el.btnCapturePhoto.disabled = true;
-  if (el.btnCloseCamera) el.btnCloseCamera.disabled = true;
-}
-
-async function openSelfieCamera() {
-  bindElements();
-  if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
-    setGlobalStatus("Akses kamera membutuhkan koneksi HTTPS yang aman.", "error");
-    return;
-  }
-  if (!navigator.mediaDevices?.getUserMedia) {
-    setGlobalStatus("Browser tidak mendukung akses kamera langsung.", "error");
-    return;
-  }
-
+async function startCamera() {
   try {
-    closeSelfieCamera();
-    setGlobalStatus("Meminta izin kamera depan...", "info");
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((t) => t.stop());
+    }
     cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: "user" },
       audio: false,
     });
-
-    if (el.cameraVideo) {
-      el.cameraVideo.srcObject = cameraStream;
-      el.cameraVideo.style.display = "block";
-      await el.cameraVideo.play();
-    }
-    if (el.btnCapturePhoto) el.btnCapturePhoto.disabled = false;
-    if (el.btnCloseCamera) el.btnCloseCamera.disabled = false;
-    setGlobalStatus("Kamera aktif. Arahkan wajah lalu tekan Ambil Foto Selfie.", "info");
+    el.cameraVideo.srcObject = cameraStream;
+    el.cameraVideo.style.display = "block";
+    el.selfiePreview.style.display = "none";
   } catch (err) {
-    const msg =
-      err.name === "NotAllowedError"
-        ? "Izin kamera ditolak. Aktifkan izin kamera di pengaturan browser."
-        : err.name === "NotFoundError"
-        ? "Kamera depan tidak ditemukan pada perangkat."
-        : `Gagal membuka kamera: ${err.message}`;
-    setGlobalStatus(msg, "error");
+    setBoxStatus(el.resultMessage, `Kamera tidak dapat diakses: ${err.message}`, "error");
   }
 }
 
-function captureSelfieFromCamera() {
-  bindElements();
-  if (!cameraStream || !el.cameraVideo || !el.cameraCanvas) {
-    setGlobalStatus("Kamera belum aktif.", "warning");
+function captureSelfie() {
+  if (!el.cameraVideo.srcObject) {
+    setBoxStatus(el.resultMessage, "Kamera belum aktif. Klik Refresh GPS/Foto.", "warning");
     return;
   }
 
-  const vw = el.cameraVideo.videoWidth || 640;
-  const vh = el.cameraVideo.videoHeight || 480;
-  const maxWidth = 800;
-  const width = vw > maxWidth ? maxWidth : vw;
-  const height = Math.round((vh * width) / vw);
-
-  const canvas = el.cameraCanvas;
+  const width = el.cameraVideo.videoWidth || 640;
+  const height = el.cameraVideo.videoHeight || 480;
+  const canvas = el.selfieCanvas;
   canvas.width = width;
   canvas.height = height;
 
@@ -262,439 +178,238 @@ function captureSelfieFromCamera() {
   canvas.toBlob(
     (blob) => {
       if (!blob) {
-        setGlobalStatus("Gagal mengambil foto selfie dari kamera.", "error");
+        setBoxStatus(el.resultMessage, "Gagal mengambil foto selfie.", "error");
         return;
       }
-      compressedSelfieBlob = blob;
-      if (compressedSelfiePreviewUrl) URL.revokeObjectURL(compressedSelfiePreviewUrl);
-      compressedSelfiePreviewUrl = URL.createObjectURL(blob);
-
-      if (el.selfiePreview) {
-        el.selfiePreview.src = compressedSelfiePreviewUrl;
-        el.selfiePreview.style.display = "block";
-        el.selfiePreview.style.transform = "scaleX(-1)";
-      }
-      if (el.selfieMeta) {
-        setBoxStatus(el.selfieMeta, `Foto selfie tersimpan (${(blob.size / 1024).toFixed(1)} KB, JPEG).`, "success");
-      }
-      closeSelfieCamera();
-      updateActionButtons();
-      setGlobalStatus("Foto selfie berhasil diambil. Siap presensi.", "success");
+      selfieBlob = blob;
+      el.selfiePreview.src = URL.createObjectURL(blob);
+      el.selfiePreview.style.display = "block";
+      el.cameraVideo.style.display = "none";
+      setBoxStatus(el.resultMessage, "Foto selfie siap diunggah.", "success");
     },
     "image/jpeg",
-    0.72
+    0.85
   );
 }
 
-function resetSelfieState() {
-  bindElements();
-  closeSelfieCamera();
-  compressedSelfieBlob = null;
-  if (el.selfieMeta) {
-    el.selfieMeta.textContent = "";
-    delete el.selfieMeta.dataset.statusType;
-  }
-  if (el.selfiePreview) {
-    el.selfiePreview.removeAttribute("src");
-    el.selfiePreview.style.display = "none";
-  }
-  if (compressedSelfiePreviewUrl) {
-    URL.revokeObjectURL(compressedSelfiePreviewUrl);
-    compressedSelfiePreviewUrl = null;
-  }
-}
-
-function resetGpsState(message = "Lokasi belum dicek.") {
+async function refreshGpsAndCamera() {
+  selfieBlob = null;
   currentGps = null;
-  setGpsStatus(message, "info");
+  await startCamera();
+  await checkGpsLocation();
 }
 
-async function loadEmployees(preserveSelection = true) {
-  if (!supabaseClient) return;
-  bindElements();
-  const previousId = preserveSelection ? el.employeeSelect?.value || localStorage.getItem(LAST_EMP_STORAGE_KEY) : "";
-  setGlobalStatus("Memuat daftar karyawan...", "info");
+async function loadEmployees() {
+  const { data, error } = await supabaseClient
+    .from("employees")
+    .select("*")
+    .eq("is_active", true)
+    .order("employee_code", { ascending: true });
 
-  try {
-    const { data, error } = await supabaseClient
-      .from("employees")
-      .select("id, employee_code, full_name, office_name, office_lat, office_lng, radius_meters")
-      .eq("is_active", true)
-      .order("employee_code", { ascending: true });
-
-    if (error) throw error;
-
-    employeesMap.clear();
-    if (el.employeeSelect) {
-      el.employeeSelect.innerHTML = `<option value="">-- Pilih Nama Karyawan --</option>`;
-      for (const emp of data || []) {
-        const key = String(emp.id);
-        employeesMap.set(key, emp);
-        const opt = document.createElement("option");
-        opt.value = key;
-        opt.textContent = `${emp.employee_code ? emp.employee_code + " - " : ""}${emp.full_name}`;
-        el.employeeSelect.appendChild(opt);
-      }
-      if (previousId && employeesMap.has(String(previousId))) {
-        el.employeeSelect.value = String(previousId);
-      }
-    }
-
-    await onEmployeeChange();
-    setGlobalStatus(`Berhasil memuat ${employeesMap.size} karyawan aktif.`, "success");
-  } catch (err) {
-    console.error("loadEmployees error:", err);
-    setGlobalStatus(`Gagal memuat karyawan: ${err.message}`, "error");
-  }
-}
-
-async function onEmployeeChange() {
-  bindElements();
-  const emp = getSelectedEmployee();
-  todayAttendanceRow = null;
-  isOpenShiftFromYesterday = false;
-
-  if (!emp) {
-    if (el.employeeInfo) el.employeeInfo.textContent = "";
-    setTodayStatus("Pilih nama karyawan untuk melihat status presensi hari ini.", "info");
-    updateActionButtons();
+  if (error) {
+    el.employeeSelect.innerHTML = `<option value="">Gagal memuat karyawan</option>`;
+    setBoxStatus(el.resultMessage, `Error karyawan: ${error.message}`, "error");
     return;
   }
 
-  localStorage.setItem(LAST_EMP_STORAGE_KEY, String(emp.id));
-  const office = getOfficeConfigForEmployee(emp);
-  if (el.employeeInfo) {
-    el.employeeInfo.textContent = `${emp.full_name} (${emp.employee_code || "-"}) • ${office.office_name} • Radius: ${office.radius_meters}m`;
+  employees = data || [];
+  el.employeeSelect.innerHTML = `<option value="">-- Pilih Nama Karyawan --</option>`;
+  for (const emp of employees) {
+    const opt = document.createElement("option");
+    opt.value = emp.id;
+    opt.textContent = `${emp.employee_code ? emp.employee_code + " - " : ""}${emp.full_name}`;
+    el.employeeSelect.appendChild(opt);
   }
-
-  if (currentGps) evaluateGpsAgainstOffice(currentGps, emp);
-  await loadTodayAttendance(emp);
-  updateActionButtons();
 }
 
-async function loadTodayAttendance(emp) {
-  if (!supabaseClient) return;
-  const todayStr = getTodayDateString();
-  const yesterdayStr = getOffsetDateString(-1);
-  setTodayStatus(`Memeriksa status presensi tanggal ${todayStr}...`, "info");
+async function loadEmployeeShiftStatus(employeeId) {
+  activeShiftRow = null;
+  const today = getLocalDateString();
 
-  try {
-    const { data: todayRow, error: todayErr } = await supabaseClient
+  if (!employeeId) {
+    el.todaySummary.innerHTML = `
+      <div class="summary-item"><div class="summary-label">Tanggal Shift</div><div class="summary-val">-</div></div>
+      <div class="summary-item"><div class="summary-label">Status</div><div class="summary-val">Pilih karyawan</div></div>
+      <div class="summary-item"><div class="summary-label">Jam Masuk</div><div class="summary-val">-</div></div>
+      <div class="summary-item"><div class="summary-label">Jam Pulang</div><div class="summary-val">-</div></div>
+    `;
+    return;
+  }
+
+  const { data: openShifts } = await supabaseClient
+    .from("attendance_logs")
+    .select("*")
+    .eq("employee_id", employeeId)
+    .is("clock_out_at", null)
+    .order("clock_in_at", { ascending: false })
+    .limit(1);
+
+  let row = openShifts?.[0] || null;
+  if (!row) {
+    const { data: todayRows } = await supabaseClient
       .from("attendance_logs")
       .select("*")
-      .eq("employee_id", emp.id)
-      .eq("work_date", todayStr)
-      .maybeSingle();
-
-    if (todayErr) throw todayErr;
-
-    let activeRow = todayRow || null;
-    let openFromYesterday = false;
-
-    if (!activeRow) {
-      const { data: prevRows, error: prevErr } = await supabaseClient
-        .from("attendance_logs")
-        .select("*")
-        .eq("employee_id", emp.id)
-        .eq("work_date", yesterdayStr)
-        .not("clock_in_at", "is", null)
-        .is("clock_out_at", null)
-        .order("clock_in_at", { ascending: false })
-        .limit(1);
-
-      if (prevErr) throw prevErr;
-
-      const candidate = prevRows?.[0] || null;
-      if (candidate?.clock_in_at) {
-        const elapsedHours = (Date.now() - new Date(candidate.clock_in_at).getTime()) / (1000 * 60 * 60);
-        if (elapsedHours >= 0 && elapsedHours <= OPEN_SHIFT_MAX_HOURS) {
-          activeRow = candidate;
-          openFromYesterday = true;
-        }
-      }
-    }
-
-    todayAttendanceRow = activeRow;
-    isOpenShiftFromYesterday = openFromYesterday;
-
-    if (!todayAttendanceRow) {
-      setTodayStatus(`Tanggal ${todayStr}: Belum ada Presensi Kehadiran untuk ${emp.full_name}.`, "info");
-    } else if (todayAttendanceRow.clock_in_at && !todayAttendanceRow.clock_out_at) {
-      const shiftLabel = isOpenShiftFromYesterday
-        ? `Shift lintas hari (mulai ${todayAttendanceRow.shift_date || todayAttendanceRow.work_date})`
-        : `Tanggal ${todayStr}`;
-      setTodayStatus(
-        `${shiftLabel}: Sudah hadir pukul ${formatTimeIndonesian(todayAttendanceRow.clock_in_at)} (${todayAttendanceRow.status_in || "-"}). Silakan lakukan Presensi Pulang.`,
-        "success"
-      );
-    } else {
-      setTodayStatus(
-        `Tanggal ${todayAttendanceRow.shift_date || todayStr}: Lengkap — Hadir ${formatTimeIndonesian(todayAttendanceRow.clock_in_at)} (${todayAttendanceRow.status_in || "-"}) | Pulang ${formatTimeIndonesian(todayAttendanceRow.clock_out_at)} (${todayAttendanceRow.status_out || "-"}).`,
-        "success"
-      );
-    }
-  } catch (err) {
-    console.error("loadTodayAttendance error:", err);
-    setTodayStatus(`Gagal memeriksa status hari ini: ${err.message || JSON.stringify(err)}`, "error");
+      .eq("employee_id", employeeId)
+      .eq("work_date", today)
+      .order("clock_in_at", { ascending: false })
+      .limit(1);
+    row = todayRows?.[0] || null;
   }
+
+  activeShiftRow = row;
+  const shiftDate = row?.shift_date || row?.work_date || today;
+  const statusLabel = !row
+    ? "Belum Absen"
+    : !row.clock_out_at
+      ? row.is_cross_day
+        ? "Shift Lintas Hari Aktif"
+        : "Sedang Bertugas"
+      : "Lengkap Pulang";
+
+  el.todaySummary.innerHTML = `
+    <div class="summary-item"><div class="summary-label">Tanggal Shift</div><div class="summary-val">${shiftDate}</div></div>
+    <div class="summary-item"><div class="summary-label">Status</div><div class="summary-val">${statusLabel}</div></div>
+    <div class="summary-item"><div class="summary-label">Jam Masuk</div><div class="summary-val">${formatTime(row?.clock_in_at)}</div></div>
+    <div class="summary-item"><div class="summary-label">Jam Pulang</div><div class="summary-val">${formatTime(row?.clock_out_at)}</div></div>
+  `;
 }
 
-function evaluateGpsAgainstOffice(gpsData, emp) {
-  const office = getOfficeConfigForEmployee(emp || getSelectedEmployee());
-  const distanceMeters = haversineMeters(gpsData.lat, gpsData.lng, office.office_lat, office.office_lng);
-  const isWithin = distanceMeters <= office.radius_meters;
-  const poorAccuracy = Number(gpsData.accuracy) > GPS_ACCURACY_WARN_METERS;
-  const statusLabel = isWithin ? "valid" : "out_of_radius";
-  const statusText = isWithin ? "Dalam Radius" : "Di Luar Radius";
-
-  currentGps = {
-    ...gpsData,
-    distance_meters: Number(distanceMeters.toFixed(2)),
-    radius_status: statusLabel,
-  };
-
-  const accNote = poorAccuracy ? ` • Akurasi rendah (> ${GPS_ACCURACY_WARN_METERS}m), coba Refresh GPS/Foto.` : "";
-  setGpsStatus(
-    `GPS: ${gpsData.lat.toFixed(6)}, ${gpsData.lng.toFixed(6)} (±${Math.round(gpsData.accuracy)}m) • Jarak: ${currentGps.distance_meters}m (batas ${office.radius_meters}m) • ${statusText}${accNote}`,
-    !isWithin || poorAccuracy ? "warning" : "success"
-  );
-
-  if (!isWithin) {
-    setGlobalStatus(OUT_OF_ZONE_MESSAGE, "error");
-  }
-}
-
-function handleCheckGps() {
-  bindElements();
-  if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
-    setGpsStatus("Akses GPS membutuhkan koneksi HTTPS yang aman.", "error");
-    return;
-  }
-  if (!("geolocation" in navigator)) {
-    setGpsStatus("Browser tidak mendukung Geolocation.", "error");
-    return;
-  }
-
-  const emp = getSelectedEmployee();
-  if (!emp && employeesMap.size > 0) {
-    setGpsStatus("Pilih nama karyawan terlebih dahulu sebelum cek GPS.", "warning");
-    return;
-  }
-
-  setGpsStatus("Meminta izin & mengambil koordinat GPS...", "info");
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      evaluateGpsAgainstOffice(
-        {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-          checked_at: new Date().toISOString(),
-        },
-        emp
-      );
-      updateActionButtons();
-    },
-    (err) => {
-      const reason =
-        err.code === 1 ? "Izin lokasi ditolak." :
-        err.code === 2 ? "Lokasi tidak tersedia." :
-        err.code === 3 ? "Waktu tunggu GPS habis. Coba lagi." : err.message;
-      setGpsStatus(`Gagal mengambil GPS: ${reason}`, "error");
-      updateActionButtons();
-    },
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-  );
-}
-
-async function handleRefreshGpsAndPhoto() {
-  if (isSubmitting || isRefreshing) return;
-  isRefreshing = true;
-  updateActionButtons();
-  try {
-    resetGpsState("GPS direset. Mengambil ulang data & status...");
-    resetSelfieState();
-    await loadEmployees(true);
-    setGlobalStatus("GPS dan foto telah di-refresh. Silakan cek GPS dan ambil foto selfie baru.", "info");
-  } finally {
-    isRefreshing = false;
-    updateActionButtons();
-  }
-}
-
-async function uploadSelfieToStorage(emp, type, anchorDate = getTodayDateString()) {
-  const codePart = (emp.employee_code || String(emp.id)).replace(/[^a-zA-Z0-9_-]/g, "_");
-  const fileName = type === "in" ? "in.jpg" : "out.jpg";
-  const storagePath = `${anchorDate}/${codePart}/${fileName}`;
-
-  const { error: uploadError } = await supabaseClient.storage
+async function uploadSelfie(employeeId, kind) {
+  const stamp = Date.now();
+  const filePath = `${employeeId}/${getLocalDateString()}_${kind}_${stamp}.jpg`;
+  const { error } = await supabaseClient.storage
     .from(BUCKET_NAME)
-    .upload(storagePath, compressedSelfieBlob, { contentType: "image/jpeg", upsert: true });
+    .upload(filePath, selfieBlob, { contentType: "image/jpeg", upsert: false });
 
-  if (uploadError) throw new Error(`Upload ke bucket "${BUCKET_NAME}" gagal: ${uploadError.message}`);
-  return storagePath;
+  if (error) throw error;
+  return filePath;
 }
 
-function formatDbError(err, fallbackAction) {
-  if (err?.code === "23505") {
-    return "Shift terbuka masih berjalan atau presensi untuk tanggal shift ini sudah tercatat.";
-  }
-  return `Gagal ${fallbackAction}: ${err?.message || JSON.stringify(err)}`;
-}
-
-async function handleClockIn() {
-  if (isSubmitting) return;
-  bindElements();
-  const emp = getSelectedEmployee();
-  if (!emp || !currentGps || !compressedSelfieBlob) {
-    setGlobalStatus("Lengkapi pilihan karyawan, cek GPS, dan ambil foto selfie terlebih dahulu.", "warning");
+async function submitAttendance(kind) {
+  if (!selectedEmployee) {
+    setBoxStatus(el.resultMessage, "Pilih karyawan terlebih dahulu.", "warning");
     return;
   }
-  if (!isWithinOfficeRadius(currentGps, emp)) {
-    setGlobalStatus(OUT_OF_ZONE_MESSAGE, "error");
-    updateActionButtons();
-    return;
-  }
-  if (todayAttendanceRow?.clock_in_at) {
-    setGlobalStatus("Presensi kehadiran hari ini sudah tercatat.", "warning");
+  if (!selfieBlob) {
+    setBoxStatus(el.resultMessage, "Ambil foto selfie terlebih dahulu.", "warning");
     return;
   }
 
-  isSubmitting = true;
-  updateActionButtons();
-  const nowIso = new Date().toISOString();
-  const todayStr = getTodayDateString();
+  const gps = currentGps || (await checkGpsLocation());
+  if (!gps) return;
+
+  if (!gps.is_within_radius) {
+    setBoxStatus(
+      el.resultMessage,
+      `Presensi ditolak: jarak ${gps.distance_meters}m di luar batas radius ${gps.radius_meters}m.`,
+      "error"
+    );
+    return;
+  }
+
+  el.clockInBtn.disabled = true;
+  el.clockOutBtn.disabled = true;
 
   try {
-    setGlobalStatus("Mengunggah foto selfie kehadiran...", "info");
-    const selfiePath = await uploadSelfieToStorage(emp, "in", todayStr);
+    const now = new Date();
+    const todayStr = getLocalDateString(now);
+    const selfiePath = await uploadSelfie(selectedEmployee.id, kind);
 
-    setGlobalStatus("Menyimpan presensi kehadiran...", "info");
-    const payload = {
-      employee_id: emp.id,
-      work_date: todayStr,
-      shift_date: todayStr,
-      is_cross_day: false,
-      clock_in_at: nowIso,
-      status_in: currentGps.radius_status,
-      clock_in_lat: currentGps.lat,
-      clock_in_lng: currentGps.lng,
-      clock_in_accuracy: currentGps.accuracy,
-      clock_in_distance_m: currentGps.distance_meters,
-      clock_in_selfie_path: selfiePath,
-    };
+    if (kind === "in") {
+      if (activeShiftRow && !activeShiftRow.clock_out_at) {
+        throw new Error("Masih ada shift terbuka yang belum presensi pulang.");
+      }
 
-    const { data, error } = await supabaseClient.from("attendance_logs").insert(payload).select("*").single();
-    if (error) throw error;
+      const payload = {
+        employee_id: selectedEmployee.id,
+        work_date: todayStr,
+        shift_date: todayStr,
+        is_cross_day: false,
+        clock_in_at: now.toISOString(),
+        clock_in_lat: gps.lat,
+        clock_in_lng: gps.lng,
+        clock_in_accuracy: gps.accuracy,
+        clock_in_distance_m: gps.distance_meters,
+        status_in: gps.radius_status,
+        clock_in_selfie_path: selfiePath,
+      };
 
-    todayAttendanceRow = data;
-    isOpenShiftFromYesterday = false;
-    resetSelfieState();
-    await loadTodayAttendance(emp);
-    setGlobalStatus(`Presensi kehadiran berhasil dicatat pukul ${formatTimeIndonesian(nowIso)}.`, "success");
+      const { error } = await supabaseClient.from("attendance_logs").insert(payload);
+      if (error) throw error;
+      setBoxStatus(el.resultMessage, "Presensi kehadiran berhasil disimpan.", "success");
+    } else {
+      const targetShift = activeShiftRow && !activeShiftRow.clock_out_at ? activeShiftRow : null;
+      if (!targetShift) {
+        throw new Error("Belum ada shift aktif untuk presensi pulang.");
+      }
+
+      const clockInTime = new Date(targetShift.clock_in_at);
+      const elapsedHours = (now.getTime() - clockInTime.getTime()) / (1000 * 60 * 60);
+      if (elapsedHours > CROSS_DAY_MAX_HOURS) {
+        throw new Error(`Durasi shift melebihi batas ${CROSS_DAY_MAX_HOURS} jam. Hubungi supervisor.`);
+      }
+
+      const shiftDate = targetShift.shift_date || targetShift.work_date || todayStr;
+      const isCrossDay = shiftDate !== todayStr;
+
+      const updatePayload = {
+        shift_date: shiftDate,
+        is_cross_day: isCrossDay,
+        clock_out_at: now.toISOString(),
+        clock_out_lat: gps.lat,
+        clock_out_lng: gps.lng,
+        clock_out_accuracy: gps.accuracy,
+        clock_out_distance_m: gps.distance_meters,
+        status_out: gps.radius_status,
+        clock_out_selfie_path: selfiePath,
+      };
+
+      const { error } = await supabaseClient
+        .from("attendance_logs")
+        .update(updatePayload)
+        .eq("id", targetShift.id);
+
+      if (error) throw error;
+      setBoxStatus(
+        el.resultMessage,
+        isCrossDay
+          ? "Presensi pulang lintas hari berhasil disimpan."
+          : "Presensi pulang berhasil disimpan.",
+        "success"
+      );
+    }
+
+    selfieBlob = null;
+    await loadEmployeeShiftStatus(selectedEmployee.id);
+    await startCamera();
   } catch (err) {
-    console.error("handleClockIn error:", err);
-    setGlobalStatus(formatDbError(err, "presensi kehadiran"), "error");
+    setBoxStatus(el.resultMessage, `Gagal menyimpan presensi: ${err.message}`, "error");
   } finally {
-    isSubmitting = false;
-    updateActionButtons();
+    el.clockInBtn.disabled = false;
+    el.clockOutBtn.disabled = false;
   }
 }
 
-async function handleClockOut() {
-  if (isSubmitting) return;
-  bindElements();
-  const emp = getSelectedEmployee();
-  if (!emp || !currentGps || !compressedSelfieBlob) {
-    setGlobalStatus("Lengkapi pilihan karyawan, cek GPS, dan ambil foto selfie terlebih dahulu.", "warning");
-    return;
+el.employeeSelect.addEventListener("change", async (e) => {
+  const id = e.target.value;
+  selectedEmployee = employees.find((item) => String(item.id) === String(id)) || null;
+  const office = getOfficeConfigForEmployee(selectedEmployee);
+  syncCheckGpsButtonLabel(office.radius_meters);
+  if (currentGps) {
+    evaluateGpsAgainstOffice(currentGps, selectedEmployee);
   }
-  if (!isWithinOfficeRadius(currentGps, emp)) {
-    setGlobalStatus(OUT_OF_ZONE_MESSAGE, "error");
-    updateActionButtons();
-    return;
-  }
-  if (!todayAttendanceRow?.id || !todayAttendanceRow?.clock_in_at) {
-    setGlobalStatus("Belum ada catatan Presensi Kehadiran untuk shift ini.", "warning");
-    return;
-  }
+  await loadEmployeeShiftStatus(selectedEmployee?.id || "");
+});
 
-  isSubmitting = true;
-  updateActionButtons();
-  const nowIso = new Date().toISOString();
-  const todayStr = getTodayDateString();
-  const shiftAnchorDate = todayAttendanceRow.shift_date || todayAttendanceRow.work_date || todayStr;
-  const isCrossDay = shiftAnchorDate !== todayStr;
+el.captureBtn.addEventListener("click", captureSelfie);
+el.refreshBtn.addEventListener("click", refreshGpsAndCamera);
+el.checkGpsBtn.addEventListener("click", checkGpsLocation);
+el.clockInBtn.addEventListener("click", () => submitAttendance("in"));
+el.clockOutBtn.addEventListener("click", () => submitAttendance("out"));
 
-  try {
-    setGlobalStatus("Mengunggah foto selfie pulang...", "info");
-    const selfiePath = await uploadSelfieToStorage(emp, "out", shiftAnchorDate);
-
-    setGlobalStatus("Menyimpan presensi pulang...", "info");
-    const payload = {
-      shift_date: shiftAnchorDate,
-      is_cross_day: isCrossDay,
-      clock_out_at: nowIso,
-      status_out: currentGps.radius_status,
-      clock_out_lat: currentGps.lat,
-      clock_out_lng: currentGps.lng,
-      clock_out_accuracy: currentGps.accuracy,
-      clock_out_distance_m: currentGps.distance_meters,
-      clock_out_selfie_path: selfiePath,
-    };
-
-    const { data, error } = await supabaseClient
-      .from("attendance_logs")
-      .update(payload)
-      .eq("id", todayAttendanceRow.id)
-      .select("*")
-      .single();
-    if (error) throw error;
-
-    todayAttendanceRow = data;
-    isOpenShiftFromYesterday = false;
-    resetSelfieState();
-    await loadTodayAttendance(emp);
-    setGlobalStatus(`Presensi pulang berhasil dicatat pukul ${formatTimeIndonesian(nowIso)}.`, "success");
-  } catch (err) {
-    console.error("handleClockOut error:", err);
-    setGlobalStatus(formatDbError(err, "presensi pulang"), "error");
-  } finally {
-    isSubmitting = false;
-    updateActionButtons();
-  }
-}
-
-function attachListeners() {
-  bindElements();
-  if (listenersAttached) return;
-  el.employeeSelect?.addEventListener("change", onEmployeeChange);
-  el.btnCheckGps?.addEventListener("click", handleCheckGps);
-  el.btnRefresh?.addEventListener("click", handleRefreshGpsAndPhoto);
-  el.btnOpenCamera?.addEventListener("click", openSelfieCamera);
-  el.btnCapturePhoto?.addEventListener("click", captureSelfieFromCamera);
-  el.btnCloseCamera?.addEventListener("click", closeSelfieCamera);
-  el.btnClockIn?.addEventListener("click", handleClockIn);
-  el.btnClockOut?.addEventListener("click", handleClockOut);
-  window.addEventListener("pagehide", closeSelfieCamera);
-  listenersAttached = true;
-}
-
-function initSupabaseClient() {
-  if (!window.supabase || typeof window.supabase.createClient !== "function") {
-    setGlobalStatus("SDK Supabase tidak termuat.", "error");
-    return false;
-  }
-  supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-  return true;
-}
-
-async function initApp() {
-  bindElements();
-  attachListeners();
-  updateActionButtons();
-  if (!initSupabaseClient()) return;
-  await loadEmployees(true);
-}
-
-document.addEventListener("DOMContentLoaded", initApp);
+document.addEventListener("DOMContentLoaded", async () => {
+  syncCheckGpsButtonLabel(DEFAULT_OFFICE.radius_meters);
+  await loadEmployees();
+  await startCamera();
+  await checkGpsLocation();
+});
