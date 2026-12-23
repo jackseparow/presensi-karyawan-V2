@@ -11,7 +11,7 @@ const DEFAULT_OFFICE = {
   office_name: "Cakra Sania Sejahtera",
   office_lat: -7.754378876910356,
   office_lng: 110.40573538539907,
-  radius_meters: 10,
+  radius_meters: 20,
 };
 
 let supabaseClient = null;
