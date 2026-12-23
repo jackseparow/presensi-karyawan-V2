@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Presensi Karyawan - Cakra Sania Sejahtera</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 540px;
+      margin: 20px auto;
+      padding: 0 16px;
+      background: #f6f7f9;
+      color: #1f2937;
+    }
+    .brand-banner {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: #0f766e;
+      color: #ffffff;
+      padding: 16px 18px;
+      border-radius: 14px;
+      margin-bottom: 14px;
+      box-shadow: 0 4px 14px rgba(15, 118, 110, 0.18);
+    }
+    .brand-banner img {
+      width: 56px;
+      height: 56px;
+      object-fit: contain;
+      background: #ffffff;
+      border-radius: 10px;
+      padding: 4px;
+      flex-shrink: 0;
+    }
+    .brand-company {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .brand-app {
+      margin: 4px 0 0;
+      font-size: 14px;
+      font-weight: 500;
+      opacity: 0.95;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+    }
+    .btn-refresh {
+      width: auto;
+      margin: 0;
+      padding: 9px 12px;
+      font-size: 13px;
+      background: #e2e8f0;
+      color: #0f172a;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      white-space: nowrap;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-top: 14px;
+      margin-bottom: 6px;
+    }
+    select, button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      font-size: 15px;
+      box-sizing: border-box;
+    }
+    .camera-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .camera-actions button {
+      margin-top: 0;
+      padding: 10px;
+      font-size: 13px;
+    }
+    video.camera-view {
+      margin-top: 10px;
+      width: 100%;
+      max-height: 280px;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #0f172a;
+      display: none;
+      transform: scaleX(-1);
+    }
+    .action-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .btn-big {
+      padding: 18px 14px;
+      font-size: 16px;
+      font-weight: 700;
+      border-radius: 12px;
+      border: none;
+      color: #ffffff;
+      cursor: pointer;
+      line-height: 1.25;
+    }
+    #btnClockIn { background: #0f766e; }
+    #btnClockOut { background: #1d4ed8; }
+    button.secondary {
+      background: #334155;
+      color: #ffffff;
+      border: none;
+      font-weight: 600;
+      margin-top: 12px;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #94a3b8 !important;
+      cursor: not-allowed;
+    }
+    .box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      background: #f1f5f9;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .box:empty { display: none; }
+    .box[data-status-type="success"] { border-left: 4px solid #15803d; background: #f0fdf4; }
+    .box[data-status-type="warning"] { border-left: 4px solid #b45309; background: #fffbeb; }
+    .box[data-status-type="error"]   { border-left: 4px solid #b91c1c; background: #fef2f2; }
+    .box[data-status-type="info"]    { border-left: 4px solid #0f766e; background: #f0fdfa; }
+    img.preview {
+      margin-top: 10px;
+      width: 100%;
+      max-height: 240px;
+      object-fit: cover;
+      border-radius: 8px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="brand-banner">
+    <img
+      src="./logo%20cakra%20sania%20sejahtera.png"
+      alt="Logo Cakra Sania Sejahtera"
+      onerror="this.style.display='none'"
+    />
+    <div>
+      <p class="brand-company">Cakra Sania Sejahtera</p>
+      <p class="brand-app">Rumah Sakit Condongcatur</p>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="topbar">
+      <h1>Presensi Karyawan</h1>
+      <button type="button" id="refreshBtn" class="btn-refresh">↻ Refresh GPS/Foto</button>
+    </div>
+
+    <label for="employeeSelect">Nama Karyawan</label>
+    <select id="employeeSelect">
+      <option value="">Memuat daftar karyawan...</option>
+    </select>
+    <div id="employeeInfo" class="box" style="margin-top:8px;"></div>
+
+    <div id="todaySummary" class="box" data-status-type="info">Pilih nama karyawan untuk melihat status hari ini.</div>
+
+    <label for="btnOpenCamera">Ambil Foto Selfie</label>
+    <div class="camera-actions">
+      <button type="button" id="btnOpenCamera" class="secondary">Buka Kamera</button>
+      <button type="button" id="btnCapturePhoto" class="secondary" disabled>Ambil Foto Selfie</button>
+      <button type="button" id="btnCloseCamera" class="btn-refresh" disabled>Tutup</button>
+    </div>
+
+    <video id="cameraVideo" class="camera-view" autoplay playsinline muted></video>
+    <canvas id="cameraCanvas" style="display:none;"></canvas>
+    <div id="selfieMeta" class="box" style="margin-top:8px;"></div>
+    <img id="selfiePreview" class="preview" alt="Pratinjau selfie" />
+
+    <button type="button" id="checkGpsBtn" class="secondary">Cek Lokasi GPS (Radius 10 m)</button>
+    <div id="gpsInfo" class="box" data-status-type="info">Lokasi belum dicek.</div>
+
+    <div class="action-grid">
+      <button type="button" id="btnClockIn" class="btn-big" disabled>Presensi Kehadiran</button>
+      <button type="button" id="btnClockOut" class="btn-big" disabled>Presensi Pulang</button>
+    </div>
+
+    <div id="resultMessage" class="box" data-status-type="info">Siap digunakan.</div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
