@@ -8,11 +8,11 @@
   <style>
     body {
       font-family: system-ui, -apple-system, sans-serif;
-      max-width: 540px;
-      margin: 20px auto;
+      max-width: 560px;
+      margin: 24px auto;
       padding: 0 16px;
-      background: #f6f7f9;
-      color: #1f2937;
+      background: #f1f5f9;
+      color: #0f172a;
     }
     .brand-banner {
       display: flex;
@@ -22,12 +22,11 @@
       color: #ffffff;
       padding: 16px 18px;
       border-radius: 14px;
-      margin-bottom: 14px;
-      box-shadow: 0 4px 14px rgba(15, 118, 110, 0.18);
+      margin-bottom: 16px;
     }
     .brand-banner img {
-      width: 56px;
-      height: 56px;
+      width: 52px;
+      height: 52px;
       object-fit: contain;
       background: #ffffff;
       border-radius: 10px;
@@ -41,9 +40,8 @@
       line-height: 1.2;
     }
     .brand-app {
-      margin: 4px 0 0;
-      font-size: 14px;
-      font-weight: 500;
+      margin: 2px 0 0;
+      font-size: 13px;
       opacity: 0.95;
     }
     .card {
@@ -51,168 +49,154 @@
       border-radius: 14px;
       padding: 20px;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
-    }
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 6px;
-    }
-    h1 {
-      margin: 0;
-      font-size: 20px;
-    }
-    .btn-refresh {
-      width: auto;
-      margin: 0;
-      padding: 9px 12px;
-      font-size: 13px;
-      background: #e2e8f0;
-      color: #0f172a;
-      border-radius: 8px;
-      font-weight: 600;
-      cursor: pointer;
-      border: none;
-      white-space: nowrap;
+      margin-bottom: 16px;
     }
     label {
       display: block;
       font-weight: 600;
-      margin-top: 14px;
+      font-size: 13px;
+      margin-top: 12px;
       margin-bottom: 6px;
     }
     select, button {
       width: 100%;
-      padding: 10px 12px;
-      border-radius: 8px;
+      padding: 11px 12px;
+      border-radius: 9px;
       border: 1px solid #cbd5e1;
-      font-size: 15px;
+      font-size: 14px;
       box-sizing: border-box;
     }
-    .camera-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr auto;
-      gap: 8px;
-      margin-top: 6px;
-    }
-    .camera-actions button {
-      margin-top: 0;
-      padding: 10px;
-      font-size: 13px;
-    }
-    video.camera-view {
-      margin-top: 10px;
-      width: 100%;
-      max-height: 280px;
-      object-fit: cover;
-      border-radius: 8px;
-      background: #0f172a;
-      display: none;
-      transform: scaleX(-1);
-    }
-    .action-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin-top: 16px;
-    }
-    .btn-big {
-      padding: 18px 14px;
-      font-size: 16px;
-      font-weight: 700;
-      border-radius: 12px;
-      border: none;
-      color: #ffffff;
-      cursor: pointer;
-      line-height: 1.25;
-    }
-    #btnClockIn { background: #0f766e; }
-    #btnClockOut { background: #1d4ed8; }
-    button.secondary {
-      background: #334155;
+    button {
+      background: #0f766e;
       color: #ffffff;
       border: none;
       font-weight: 600;
-      margin-top: 12px;
       cursor: pointer;
     }
+    button.secondary {
+      background: #334155;
+    }
+    button.outline {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
     button:disabled {
-      background: #94a3b8 !important;
+      background: #94a3b8;
       cursor: not-allowed;
     }
-    .box {
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
       margin-top: 12px;
-      padding: 12px;
-      border-radius: 8px;
-      background: #f1f5f9;
-      font-size: 14px;
-      line-height: 1.5;
     }
-    .box:empty { display: none; }
-    .box[data-status-type="success"] { border-left: 4px solid #15803d; background: #f0fdf4; }
-    .box[data-status-type="warning"] { border-left: 4px solid #b45309; background: #fffbeb; }
-    .box[data-status-type="error"]   { border-left: 4px solid #b91c1c; background: #fef2f2; }
-    .box[data-status-type="info"]    { border-left: 4px solid #0f766e; background: #f0fdfa; }
-    img.preview {
+    .camera-box {
       margin-top: 10px;
+      background: #0f172a;
+      border-radius: 10px;
+      overflow: hidden;
+      position: relative;
+    }
+    video, #selfiePreview {
       width: 100%;
-      max-height: 240px;
+      max-height: 320px;
       object-fit: cover;
+      display: block;
+    }
+    .info-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .info-box.success {
+      background: #dcfce7;
+      border-color: #86efac;
+      color: #166534;
+    }
+    .info-box.warning {
+      background: #fef3c7;
+      border-color: #fcd34d;
+      color: #92400e;
+    }
+    .info-box.error {
+      background: #fee2e2;
+      border-color: #fca5a5;
+      color: #991b1b;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .summary-item {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
       border-radius: 8px;
-      display: none;
+      padding: 10px;
+    }
+    .summary-label {
+      color: #64748b;
+      font-size: 12px;
+    }
+    .summary-val {
+      font-weight: 700;
+      margin-top: 3px;
     }
   </style>
 </head>
 <body>
   <header class="brand-banner">
-    <img
-      src="./logo%20cakra%20sania%20sejahtera.png"
-      alt="Logo Cakra Sania Sejahtera"
-      onerror="this.style.display='none'"
-    />
+    <img src="./logo%20cakra%20sania%20sejahtera.png" alt="Logo Cakra Sania Sejahtera" onerror="this.style.display='none'" />
     <div>
       <p class="brand-company">Cakra Sania Sejahtera</p>
-      <p class="brand-app">Rumah Sakit Condongcatur</p>
+      <p class="brand-app">Presensi Karyawan (GPS &amp; Selfie)</p>
     </div>
   </header>
 
-  <div class="card">
-    <div class="topbar">
-      <h1>Presensi Karyawan</h1>
-      <button type="button" id="refreshBtn" class="btn-refresh">↻ Refresh GPS/Foto</button>
-    </div>
-
-    <label for="employeeSelect">Nama Karyawan</label>
+  <section class="card">
+    <label for="employeeSelect">Pilih Karyawan</label>
     <select id="employeeSelect">
       <option value="">Memuat daftar karyawan...</option>
     </select>
-    <div id="employeeInfo" class="box" style="margin-top:8px;"></div>
 
-    <div id="todaySummary" class="box" data-status-type="info">Pilih nama karyawan untuk melihat status hari ini.</div>
+    <label>Kamera Selfie Langsung</label>
+    <div class="camera-box">
+      <video id="cameraVideo" autoplay playsinline muted></video>
+      <img id="selfiePreview" alt="Preview selfie" style="display:none;" />
+    </div>
+    <canvas id="selfieCanvas" style="display:none;"></canvas>
 
-    <label for="btnOpenCamera">Ambil Foto Selfie</label>
-    <div class="camera-actions">
-      <button type="button" id="btnOpenCamera" class="secondary">Buka Kamera</button>
-      <button type="button" id="btnCapturePhoto" class="secondary" disabled>Ambil Foto Selfie</button>
-      <button type="button" id="btnCloseCamera" class="btn-refresh" disabled>Tutup</button>
+    <div class="btn-row">
+      <button type="button" id="captureBtn" class="secondary">Ambil Foto Selfie</button>
+      <button type="button" id="refreshBtn" class="outline">Refresh GPS/Foto</button>
     </div>
 
-    <video id="cameraVideo" class="camera-view" autoplay playsinline muted></video>
-    <canvas id="cameraCanvas" style="display:none;"></canvas>
-    <div id="selfieMeta" class="box" style="margin-top:8px;"></div>
-    <img id="selfiePreview" class="preview" alt="Pratinjau selfie" />
+    <button type="button" id="checkGpsBtn" class="secondary" style="margin-top:10px;">
+      Cek Lokasi GPS (Radius 30 m)
+    </button>
+    <div id="gpsInfo" class="info-box">Belum mengecek lokasi GPS.</div>
 
-    <button type="button" id="checkGpsBtn" class="secondary">Cek Lokasi GPS (Radius 30 m)</button>
-    <div id="gpsInfo" class="box" data-status-type="info">Lokasi belum dicek.</div>
-
-    <div class="action-grid">
-      <button type="button" id="btnClockIn" class="btn-big" disabled>Presensi Kehadiran</button>
-      <button type="button" id="btnClockOut" class="btn-big" disabled>Presensi Pulang</button>
+    <div class="btn-row">
+      <button type="button" id="clockInBtn">Presensi Kehadiran</button>
+      <button type="button" id="clockOutBtn" class="secondary">Presensi Pulang</button>
     </div>
+    <div id="resultMessage" class="info-box">Siap melakukan presensi.</div>
+  </section>
 
-    <div id="resultMessage" class="box" data-status-type="info">Siap digunakan.</div>
-  </div>
+  <section class="card">
+    <div style="font-weight:700;margin-bottom:10px;">Status Shift Aktif / Hari Ini</div>
+    <div id="todaySummary" class="summary-grid">
+      <div class="summary-item"><div class="summary-label">Tanggal Shift</div><div class="summary-val">-</div></div>
+      <div class="summary-item"><div class="summary-label">Status</div><div class="summary-val">-</div></div>
+      <div class="summary-item"><div class="summary-label">Jam Masuk</div><div class="summary-val">-</div></div>
+      <div class="summary-item"><div class="summary-label">Jam Pulang</div><div class="summary-val">-</div></div>
+    </div>
+  </section>
 
   <script src="./app.js"></script>
 </body>
